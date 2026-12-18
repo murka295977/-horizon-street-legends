@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Horizon Street Legends — Prototype</title>
+<style>
+:root{--accent:#49d6ff;--panel:rgba(8,15,25,.86);--line:rgba(255,255,255,.16)}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07111b;color:#fff;font-family:Inter,system-ui,Arial,sans-serif}
+#game{display:block;width:100%;height:100%;touch-action:none}
+.hud{position:fixed;inset:0;pointer-events:none}
+.top{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.brand,.speed,.panel,.controls,.mobile-controls{background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(10px);border-radius:14px;box-shadow:0 8px 30px #0005}
+.brand{padding:10px 14px;font-weight:900;letter-spacing:.08em}.brand small{display:block;color:#a9bacb;font-size:10px;letter-spacing:.18em;margin-top:3px}
+.speed{padding:9px 14px;text-align:right;min-width:112px}.speed strong{font-size:28px;line-height:1}.speed span{display:block;color:#a9bacb;font-size:10px;letter-spacing:.16em}
+.panel{position:absolute;right:14px;top:88px;width:min(270px,calc(100vw - 28px));padding:12px;pointer-events:auto;max-height:calc(100vh - 180px);overflow:auto}
+.panel h3{margin:0 0 9px;font-size:12px;letter-spacing:.16em;color:var(--accent)}
+label{display:block;font-size:11px;color:#b8c6d4;margin:9px 0 4px}
+select,input[type=color]{width:100%;height:35px;background:#101e2c;color:white;border:1px solid var(--line);border-radius:8px;padding:5px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+button{border:1px solid var(--line);border-radius:9px;background:#17283a;color:#fff;padding:9px 10px;font-weight:700;cursor:pointer}
+button:active{transform:scale(.97)}button.active{background:var(--accent);color:#06121a}
+.row{display:flex;gap:7px}.row>*{flex:1}
+.hint{position:absolute;left:14px;bottom:14px;color:#d4e2ef;background:#07111bc9;border:1px solid var(--line);padding:9px 12px;border-radius:10px;font-size:11px;max-width:calc(100vw - 28px)}
+.mobile-controls{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:8px;display:none;gap:8px;pointer-events:auto}
+.mobile-controls button{width:58px;height:54px;font-size:20px;touch-action:none}
+.mobile-controls .pedal{width:66px;font-size:11px}
+@media(max-width:760px){.panel{top:auto;bottom:90px;right:10px;width:190px;padding:9px}.panel label{margin:6px 0 3px}.panel select{height:30px}.hint{bottom:76px;max-width:calc(100vw - 220px);font-size:10px}.mobile-controls{display:flex}.brand{font-size:12px}.speed strong{font-size:23px}}
+@media(max-width:420px){.panel{width:164px}.hint{display:none}.brand{padding:8px}.speed{padding:8px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud">
+  <div class="top">
+    <div class="brand">HORIZON STREET LEGENDS<small>OPEN ROAD • DRIVER PROTOTYPE</small></div>
+    <div class="speed"><strong id="speed">000</strong><span>KM/H</span></div>
+  </div>
+  <aside class="panel">
+    <h3>GARAGE / SETTINGS</h3>
+    <label for="car">Featured vehicle</label>
+    <select id="car"><option>BMW M3 CS</option><option>Street Sport Concept</option></select>
+    <label for="paint">Paint colour</label><input id="paint" type="color" value="#b7c7d8">
+    <label for="kit">Body kit</label>
+    <select id="kit"><option value="stock">M Performance style</option><option value="wide">Widebody concept</option><option value="track">Track aero concept</option></select>
+    <label for="wheel">Wheel style</label>
+    <select id="wheel"><option value="sport">Sport</option><option value="multi">Multi-spoke</option><option value="race">Track</option></select>
+    <label>Camera</label>
+    <div class="row">
+      <button class="cam active" data-cam="chase">Chase</button>
+      <button class="cam" data-cam="cockpit">Cockpit</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button class="cam" data-cam="hood">Bonnet</button>
+      <button class="cam" data-cam="bumper">Bumper</button>
+    </div>
+    <label>Driver hand animation</label>
+    <div class="row">
+      <button id="twoHands" class="active">Two hands</button>
+      <button id="oneHand">One hand</button>
+    </div>
+    <label for="steer">Steering input</label>
+    <input id="steer" type="range" min="-1" max="1" step=".01" value="0">
+    <div class="row" style="margin-top:9px"><button id="reset">Reset drive</button><button id="lights">Headlights: ON</button></div>
+  </aside>
+  <div class="hint">PC: W / ↑ accelerate · S / ↓ brake · A/D or ←/→ steer · C change camera · H toggle hand pose</div>
+  <div class="mobile-controls">
+    <button id="left">◀</button><button id="right">▶</button><button class="pedal" id="brake">BRAKE</button><button class="pedal" id="gas">GAS</button>
+  </div>
+</div>
+<script>
+(() => {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1,last=0,speed=0,steer=0,offset=0,roadScroll=0,cam='chase',oneHand=false,lights=true;
+let accel=false,braking=false,left=false,right=false;
+let paint=$('paint').value,kit='stock',wheel='sport';
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function rounded(x,y,w,h,r,fill,stroke){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}}
+function drawRoad(t){
+ const horizon=H*.38;
+ let sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#6aa7ca');sky.addColorStop(.56,'#d4c9a6');sky.addColorStop(1,'#526c48');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ // distant hills
+ ctx.fillStyle='#526b63';ctx.beginPath();ctx.moveTo(0,horizon+55);for(let x=0;x<=W;x+=30)ctx.lineTo(x,horizon+28+Math.sin(x*.009)*24+Math.sin(x*.021)*10);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+ const vanX=W/2-offset*W*.13;
+ ctx.fillStyle='#343c43';ctx.beginPath();ctx.moveTo(vanX-W*.07,horizon);ctx.lineTo(vanX+W*.07,horizon);ctx.lineTo(W*.98,H);ctx.lineTo(W*.02,H);ctx.closePath();ctx.fill();
+ // road edges and dashed centre
+ ctx.strokeStyle='#d7d6c6';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(vanX-W*.07,horizon);ctx.lineTo(W*.02,H);ctx.moveTo(vanX+W*.07,horizon);ctx.lineTo(W*.98,H);ctx.stroke();
+ for(let i=0;i<14;i++){let p=((i/14+roadScroll)%1);let y=horizon+(p*p)*(H-horizon);let x=vanX;let dashH=3+p*28;ctx.fillStyle='#f5f0d8';ctx.fillRect(x-2-p*2,y,4+p*4,dashH)}
+ // roadside posts
+ for(let s of [-1,1])for(let i=0;i<8;i++){let p=((i/8+roadScroll*.55)%1);let y=horizon+p*p*(H-horizon);let x=vanX+s*(W*.07+p*W*.43);ctx.fillStyle='#eee8d2';ctx.fillRect(x-2,y-13-p*12,4+p*2,14+p*13)}
+}
+function drawWheel(cx,cy,r,angle){
+ ctx.save();ctx.translate(cx,cy);ctx.rotate(angle);
+ ctx.strokeStyle='#10151a';ctx.lineWidth=r*.19;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke();
+ ctx.strokeStyle='#aeb9c2';ctx.lineWidth=r*.07;ctx.beginPath();ctx.arc(0,0,r*.78,0,Math.PI*2);ctx.stroke();
+ ctx.fillStyle='#8795a1';ctx.beginPath();ctx.arc(0,0,r*.22,0,Math.PI*2);ctx.fill();
+ for(let i=0;i<3;i++){ctx.save();ctx.rotate(i*Math.PI*2/3);ctx.fillStyle='#aeb9c2';ctx.beginPath();ctx.moveTo(-r*.09,-r*.17);ctx.lineTo(-r*.14,-r*.75);ctx.lineTo(r*.14,-r*.75);ctx.lineTo(r*.09,-r*.17);ctx.fill();ctx.restore()}
+ ctx.restore();
+}
+function drawCar(x,y,scale){
+ ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+ const body=paint,wide=kit==='wide',track=kit==='track';
+ // shadow
+ ctx.fillStyle='#0008';ctx.beginPath();ctx.ellipse(0,10,92,24,0,0,Math.PI*2);ctx.fill();
+ // tyres
+ ctx.fillStyle='#101316';rounded(-79,-3,23,54,8,'#111');rounded(56,-3,23,54,8,'#111');
+ if(wide){ctx.fillStyle='#202a33';rounded(-91,-6,29,57,8,'#202a33');rounded(62,-6,29,57,8,'#202a33')}
+ // body shell
+ ctx.fillStyle=body;ctx.beginPath();ctx.moveTo(-65,39);ctx.lineTo(-80,10);ctx.lineTo(-65,-32);ctx.quadraticCurveTo(-55,-52,-30,-58);ctx.lineTo(30,-58);ctx.quadraticCurveTo(55,-52,65,-32);ctx.lineTo(80,10);ctx.lineTo(65,39);ctx.quadraticCurveTo(0,51,-65,39);ctx.fill();
+ ctx.strokeStyle='#17232d';ctx.lineWidth=3;ctx.stroke();
+ // glass
+ ctx.fillStyle='#172d3c';ctx.beginPath();ctx.moveTo(-48,-28);ctx.quadraticCurveTo(-38,-48,-23,-49);ctx.lineTo(23,-49);ctx.quadraticCurveTo(38,-48,48,-28);ctx.lineTo(36,-8);ctx.lineTo(-36,-8);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='#90a9b8';ctx.lineWidth=1.5;ctx.stroke();
+ // hood lines and grille
+ ctx.strokeStyle='#ffffff55';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-45,5);ctx.lineTo(-29,-23);ctx.moveTo(45,5);ctx.lineTo(29,-23);ctx.stroke();
+ ctx.fillStyle='#111a21';rounded(-22,13,44,12,3,'#111a21');ctx.fillStyle='#9db5c5';ctx.fillRect(-17,17,34,2);
+ ctx.fillStyle='#f3f4e8';ctx.fillRect(-65,0,16,7);ctx.fillRect(49,0,16,7);
+ ctx.fillStyle='#d52c35';ctx.fillRect(-65,32,17,5);ctx.fillRect(48,32,17,5);
+ if(track){ctx.fillStyle='#151d24';ctx.fillRect(-75,-39,150,5);ctx.fillRect(-67,40,134,7)}
+ // wheel styling
+ ctx.strokeStyle=wheel==='race'?'#d8e3e8':wheel==='multi'?'#9da9b3':'#687987';ctx.lineWidth=2;
+ for(let s of [-1,1]){ctx.beginPath();ctx.arc(s*68,21,9,0,Math.PI*2);ctx.stroke();for(let k=0;k<(wheel==='multi'?8:5);k++){let a=k*Math.PI*2/(wheel==='multi'?8:5);ctx.beginPath();ctx.moveTo(s*68,21);ctx.lineTo(s*68+Math.cos(a)*8,21+Math.sin(a)*8);ctx.stroke()}}
+ ctx.restore();
+}
+function drawCockpit(){
+ const baseY=H*.79;
+ // dashboard
+ ctx.fillStyle='#101820';ctx.beginPath();ctx.moveTo(0,H*.66);ctx.quadraticCurveTo(W*.5,H*.56,W,H*.66);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+ ctx.fillStyle='#26333d';ctx.beginPath();ctx.moveTo(W*.12,H*.73);ctx.quadraticCurveTo(W*.5,H*.64,W*.88,H*.73);ctx.lineTo(W*.95,H*.86);ctx.lineTo(W*.05,H*.86);ctx.fill();
+ // steering wheel and hands
+ let r=Math.min(W,H)*.16;let cx=W*.5,cy=H*.87;
+ drawWheel(cx,cy,r,steer*.55);
+ ctx.strokeStyle='#c99b78';ctx.lineWidth=Math.max(7,r*.14);ctx.lineCap='round';
+ if(oneHand){let side=steer>=0?1:-1;let a=side>0?-.18:Math.PI+.18;let hx=cx+Math.cos(a)*r*.77,hy=cy+Math.sin(a)*r*.77;ctx.beginPath();ctx.moveTo(hx+side*r*.42,baseY+15);ctx.lineTo(hx,hy);ctx.stroke();ctx.fillStyle='#d7aa87';ctx.beginPath();ctx.arc(hx,hy,7,0,Math.PI*2);ctx.fill()}
+ else {for(let s of [-1,1]){let a=s<0?Math.PI*1.18:Math.PI*1.82;let hx=cx+Math.cos(a)*r*.78,hy=cy+Math.sin(a)*r*.78;ctx.beginPath();ctx.moveTo(hx+s*r*.35,baseY+15);ctx.lineTo(hx,hy);ctx.stroke();ctx.fillStyle='#d7aa87';ctx.beginPath();ctx.arc(hx,hy,7,0,Math.PI*2);ctx.fill()}}
+ // digital cluster
+ rounded(W*.41,H*.69,W*.18,30,6,'#07131a','#47606d');ctx.fillStyle='#6be5ff';ctx.font='bold 16px monospace';ctx.textAlign='center';ctx.fillText(String(Math.round(speed)).padStart(3,'0')+' KM/H',W*.5,H*.71+17);
+}
+function render(dt){
+ drawRoad(performance.now()/1000);
+ if(cam==='chase'){drawCar(W*.5+offset*W*.12,H*.79,Math.min(W/850,H/650)*1.2)}
+ else if(cam==='cockpit'){drawCockpit()}
+ else if(cam==='hood'){ctx.fillStyle='#18242d';ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(W*.2,H*.73);ctx.lineTo(W*.8,H*.73);ctx.lineTo(W,H);ctx.fill();ctx.strokeStyle=paint;ctx.lineWidth=18;ctx.beginPath();ctx.moveTo(W*.18,H);ctx.lineTo(W*.34,H*.78);ctx.moveTo(W*.82,H);ctx.lineTo(W*.66,H*.78);ctx.stroke()}
+ else {ctx.fillStyle='#101a22';ctx.fillRect(0,H*.89,W,H*.11);ctx.fillStyle=paint;ctx.fillRect(W*.3,H*.87,W*.4,H*.035);ctx.fillStyle='#fff';ctx.fillRect(W*.34,H*.89,W*.08,5);ctx.fillRect(W*.58,H*.89,W*.08,5)}
+ if(lights&&cam!=='cockpit'){ctx.globalAlpha=.18;ctx.fillStyle='#fff4bf';ctx.beginPath();ctx.moveTo(W*.44,H*.8);ctx.lineTo(W*.15,H*.35);ctx.lineTo(W*.4,H*.35);ctx.fill();ctx.beginPath();ctx.moveTo(W*.56,H*.8);ctx.lineTo(W*.6,H*.35);ctx.lineTo(W*.85,H*.35);ctx.fill();ctx.globalAlpha=1}
+}
+function update(dt){
+ const throttle=accel?1:0,brake=braking?1:0;
+ speed=clamp(speed+throttle*42*dt-brake*75*dt-(throttle?0:9*dt),0,280);
+ let input=(right?1:0)-(left?1:0);if(Math.abs(input)<.01)input=Number($('steer').value);
+ steer=clamp(steer+(input-steer)*Math.min(1,dt*5),-1,1);
+ offset=clamp(offset+steer*speed/280*dt*.8,-1.25,1.25);
+ roadScroll=(roadScroll+speed/280*dt*.8)%1;
+ $('speed').textContent=String(Math.round(speed)).padStart(3,'0');
+}
+function loop(now){let dt=Math.min((now-last)/1000||0,.04);last=now;update(dt);render(dt);requestAnimationFrame(loop)}requestAnimationFrame(loop);
+function setCam(v){cam=v;document.querySelectorAll('.cam').forEach(b=>b.classList.toggle('active',b.dataset.cam===v))}
+document.querySelectorAll('.cam').forEach(b=>b.addEventListener('click',()=>setCam(b.dataset.cam)));
+$('paint').addEventListener('input',e=>paint=e.target.value);
+$('kit').addEventListener('change',e=>kit=e.target.value);
+$('wheel').addEventListener('change',e=>wheel=e.target.value);
+$('oneHand').onclick=()=>{oneHand=true;$('oneHand').classList.add('active');$('twoHands').classList.remove('active')};
+$('twoHands').onclick=()=>{oneHand=false;$('twoHands').classList.add('active');$('oneHand').classList.remove('active')};
+$('reset').onclick=()=>{speed=0;offset=0;steer=0;$('steer').value=0};
+$('lights').onclick=()=>{lights=!lights;$('lights').textContent='Headlights: '+(lights?'ON':'OFF')};
+function hold(id,on,off){let b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();on();b.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,off))}
+hold('gas',()=>accel=true,()=>accel=false);hold('brake',()=>braking=true,()=>braking=false);
+hold('left',()=>left=true,()=>left=false);hold('right',()=>right=true,()=>right=false);
+addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();if(e.key==='w'||e.key==='ArrowUp')accel=true;if(e.key==='s'||e.key==='ArrowDown')braking=true;if(e.key==='a'||e.key==='ArrowLeft')left=true;if(e.key==='d'||e.key==='ArrowRight')right=true;if(e.key.toLowerCase()==='c'){let cams=['chase','cockpit','hood','bumper'];setCam(cams[(cams.indexOf(cam)+1)%cams.length])}if(e.key.toLowerCase()==='h'){oneHand=!oneHand;$('oneHand').classList.toggle('active',oneHand);$('twoHands').classList.toggle('active',!oneHand)}});
+addEventListener('keyup',e=>{if(e.key==='w'||e.key==='ArrowUp')accel=false;if(e.key==='s'||e.key==='ArrowDown')braking=false;if(e.key==='a'||e.key==='ArrowLeft')left=false;if(e.key==='d'||e.key==='ArrowRight')right=false});
+})();
+</script>
+</body>
+</html>
